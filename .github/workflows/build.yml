@@ -1,0 +1,51 @@
+name: Build ChallengeLoop APK
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional GitHub release tag (e.g. v0.1.0)'
+        required: false
+        default: ''
+permissions:
+  contents: write
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate mobile projects
+        run: |
+          flutter create --platforms=android,ios --org com.challengeloop --project-name challenge_loop .
+          python3 scripts/setup_platforms.py
+          rm -f test/widget_test.dart
+          flutter pub get
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Build APK
+        run: |
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk ChallengeLoop.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChallengeLoop-APK
+          path: ChallengeLoop.apk
+          retention-days: 3
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/') || inputs.release_tag != '' && github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          gh release view "$TAG" || gh release create "$TAG" --title "ChallengeLoop $TAG" --generate-notes
+          gh release upload "$TAG" ChallengeLoop.apk --clobber
